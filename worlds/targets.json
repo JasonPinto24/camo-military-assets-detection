@@ -1,0 +1,97 @@
+{
+  "seed": 42,
+  "world": "forest",
+  "terrain_size": 240.0,
+  "targets": [
+    {
+      "id": 0,
+      "model": "person_camo_stand",
+      "cls": "person",
+      "x": -60.76,
+      "y": 47.37,
+      "z": 11.28,
+      "yaw": 0.6445403587160767,
+      "camouflaged": true
+    },
+    {
+      "id": 1,
+      "model": "person_camo_crouch",
+      "cls": "person",
+      "x": -37.69,
+      "y": 54.45,
+      "z": 8.0,
+      "yaw": 5.497466944858528,
+      "camouflaged": true
+    },
+    {
+      "id": 2,
+      "model": "person_ghillie_prone",
+      "cls": "person",
+      "x": -19.52,
+      "y": -67.93,
+      "z": 6.1,
+      "yaw": 4.514372707989344,
+      "camouflaged": true
+    },
+    {
+      "id": 3,
+      "model": "person_plain_stand",
+      "cls": "person",
+      "x": 27.16,
+      "y": 21.17,
+      "z": 7.71,
+      "yaw": 4.029255683479215,
+      "camouflaged": false
+    },
+    {
+      "id": 4,
+      "model": "person_plain_prone",
+      "cls": "person",
+      "x": -20.41,
+      "y": 21.73,
+      "z": 6.18,
+      "yaw": 2.5509787318179957,
+      "camouflaged": false
+    },
+    {
+      "id": 5,
+      "model": "tent_camo",
+      "cls": "tent",
+      "x": 45.47,
+      "y": 47.66,
+      "z": 14.88,
+      "yaw": 4.411907305801859,
+      "camouflaged": true
+    },
+    {
+      "id": 6,
+      "model": "jeep_camo_net",
+      "cls": "jeep",
+      "x": -40.62,
+      "y": -61.67,
+      "z": 4.2,
+      "yaw": 2.231934700991859,
+      "camouflaged": true
+    },
+    {
+      "id": 7,
+      "model": "deer",
+      "cls": "deer",
+      "x": 55.72,
+      "y": 63.5,
+      "z": 17.1,
+      "yaw": 1.86114741719242,
+      "camouflaged": false
+    },
+    {
+      "id": 8,
+      "model": "bear",
+      "cls": "bear",
+      "x": -54.98,
+      "y": -54.14,
+      "z": 2.26,
+      "yaw": 2.515030065531735,
+      "camouflaged": false
+    }
+  ]
+}
