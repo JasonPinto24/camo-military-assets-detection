@@ -1,0 +1,4 @@
+{
+  "names": ["person", "jeep", "tank", "tent", "netting"],
+  "note": "YOLO class id = index in names; Gazebo label id = index + 1. Edit here only; gen_forest.py, the ROS nodes and train_yolo.py all read this file."
+}

@@ -1,9 +1,14 @@
-# Camouflage Detection with a Survey Drone — Gazebo + ROS 2 + YOLOv8
+# Camouflaged Military Asset Detection with a Survey Drone — Gazebo + ROS 2 + YOLOv8
 
 A simulated quadcopter takes off from a forest helipad, flies an autonomous **lawnmower search** over a
-photo-textured 3D forest and finds **camouflaged soldiers (including a ghillie-suit sniper), a netted jeep,
-a camo tent and wildlife**. A YOLOv8 model trained on auto-labelled simulator data does the detecting;
-detections are **geolocated on the terrain** and **scored against hidden ground truth**.
+photo-textured 3D forest and finds **camouflaged military assets and tells them apart: soldiers, jeeps, tanks, tents
+and camouflage netting**. Each asset comes painted in camouflage and also hidden under a net, and deer and bears act as
+decoys. A YOLOv8 model trained on auto-labelled simulator data does the detecting; detections are **geolocated on the
+terrain** and **scored per class against hidden ground truth** (found / right class / confusion matrix).
+
+> This is a modified version of the original *Camouflage Detection with a Survey Drone* project (see Credits). The
+> change of subtopic: instead of three coarse classes (person / vehicle-tent / animal) the detector now separates five
+> military classes, with new tank and netting models, decoy animals and class-aware scoring.
 
 > **Simulate. Learn. Search. Score.**
 > A generated forest world → a detector trained on free, automatic labels → an autonomous search mission →
@@ -35,13 +40,17 @@ A long, plain-language study guide (architecture, every file, every parameter, v
 - **Procedural forest world** (`scripts/gen_forest.py`): 240 m × 240 m hilly terrain with a stream valley, meadows and a
   winding trail; about 1,800 trees (broadleaf, birch, spruce, saplings, snags), about 40,000 grass tufts with wildflowers,
   ferns, shrubs, mossy rocks, stumps and logs. Every `--seed` gives a new layout.
-- **Nine hidden targets:** three camouflaged people (standing, crouching, prone ghillie sniper), a camouflaged jeep under
-  netting, a camo tent, a deer, a bear, and two plainly dressed control persons (red and blue).
+- **Eleven hidden objects, five trained classes** (`config/classes.json`): `person` (camouflaged standing soldier,
+  prone ghillie sniper, one plainly dressed control person), `jeep` (painted, and under a net), `tank` (painted, and
+  under a net), `tent`, and `netting` (a stand-alone net over a supply dump). A deer and a bear are **decoys**: they are
+  not labelled, so YOLO learns to ignore them and a confirmed detection on one counts as a false alarm.
+  Netted jeeps and tanks versus an empty net is the hard case the classes were chosen for.
 - **Auto-labelled dataset collection:** a bounding-box camera in the simulator gives exact boxes, so thousands of YOLO
   training images are produced with no manual labelling.
 - **Two detectors:** fine-tuned YOLOv8n, and a classical colour-anomaly baseline that shows why camouflage is hard.
 - **Autonomous mission:** take-off, terrain-following lawnmower search, 4-frame confirmation of each target,
-  ray-cast geolocation onto the terrain height map, return to launch, scoring against ground truth.
+  ray-cast geolocation onto the terrain height map, class chosen by a confidence-weighted vote over the confirming
+  frames, return to launch, per-class scoring against ground truth.
 - **Live visualisation:** Gazebo chase camera, an annotated live video window, and RViz (flight path + found-target markers).
 
 ## How it works
@@ -63,27 +72,24 @@ Gazebo (forest.sdf) --ros_gz_bridge--> /camo/camera/image --> detector_node (YOL
 
 **Geolocation:** the bottom-centre pixel of a box is turned into a ray (pinhole camera, 57° down-tilt, drone heading) and
 marched forward until it passes below the terrain height map. **Confirmation:** a target is only reported after 4
-consistent detections (score ≥ 0.45) near the same ground position. **Scoring:** a confirmed target within 6 m of a true
-target is a true positive; everything else is a false alarm.
+consistent detections (score ≥ 0.45) near the same ground position. **Scoring:** a confirmed detection within 6 m of a true
+target (closest pairs matched first, one detection per target) is *located*; it is also *correct* if its class matches.
+Everything else is a false alarm, and a detection on a decoy animal is counted separately.
 
 ## Results
 
-Evaluated on an **unseen forest (seed 42, never used for training)**.
+**Not measured yet for the five-class version.** Train on several forests (see below), keep seed 42 unseen, run
+`run_demo.bat yolo 42` or `bash scripts/05_mission_test.sh yolo 42`, then copy the numbers from
+`results/mission_summary.md` here. The report now contains:
 
-Training data: 1,520 auto-labelled frames from 5 random forests (928 people, 484 vehicles/tents, 376 animals).
-YOLOv8n validation: precision 0.96, recall 0.83, mAP50 0.86 (vehicle/tent 0.96, animal 0.86, person 0.77).
-A re-run of the training on an RTX 2050 laptop (60 epochs, 26 minutes) reached mAP50 0.854.
+- located / right-class counts, recall, precision, **strict recall** (position and class both right) and **class accuracy**;
+- a per-class table and a **confusion matrix** (rows: true class, columns: predicted class, plus "missed");
+- false alarms, split into those on decoys (deer, bear) and those on empty ground;
+- a per-target CSV (`results/mission_results.csv`) with position error, confidence and whether the class was right.
 
-| Target | Found | Geolocation error |
-|---|---|---|
-| Camo soldier standing / crouching | ✓ / ✓ | 0.8 m / 0.5 m |
-| Ghillie-suit sniper (prone) | ✓ | 0.3 m |
-| Red / blue control persons | ✓ / ✓ | 0.3 m / 0.9 m |
-| Jeep under camo netting | ✓ | 0.1 m |
-| Bear / deer | ✓ / ✓ | 0.4 m / 1.4 m |
-| Camo tent | ✗ | – |
-
-8/9 targets (4/5 camouflaged), 1 false alarm. A full mission report is written to `results/mission_report.json`.
+For reference, the original three-class project reported (unseen forest, seed 42): YOLOv8n validation mAP50 0.86 on
+1,520 auto-labelled frames, 8 of 9 targets found with 1 false alarm. Those numbers belong to the original project and
+the old classes; do not quote them for this version.
 
 ## Requirements
 
@@ -206,7 +212,11 @@ bash scripts/04_train.sh 60                     # fine-tune YOLOv8n, up to 60 ep
 
 - `dataset_node` flies the drone near random targets (altitude 22–36 m, 15% empty "negative" views) and saves JPEGs plus
   YOLO labels into `dataset/` (85% train, 15% validation).
-- Classes: `0 person`, `1 vehicle/tent`, `2 animal`. Camouflaged and plain people share a class.
+- Classes (from `config/classes.json`, the single place to edit them): `0 person`, `1 jeep`, `2 tank`, `3 tent`, `4 netting`.
+  Camouflaged and plain people share a class, painted and netted vehicles share their vehicle class, and the decoy animals have
+  no class at all (they appear in the images as unlabelled background).
+- The Gazebo label id written into each model is the class id plus one. Changing the class list means regenerating
+  the world (`gen_forest.py`), recollecting data and retraining.
 - Training uses `yolov8n.pt` as the starting point (downloaded on first run), image size 800, batch 8, flip and
   mosaic augmentation, and writes weights and charts to `runs/camo_yolo/`.
 - Keep a forest seed out of training (the demo uses seed 42) so the evaluation stays honest.
@@ -236,8 +246,11 @@ Camouflage_Detection_Project_Guide.pdf   detailed study guide
 run_demo.bat                     Windows launcher
 env.sh                           ROS 2 / Gazebo / GPU environment (sourced by the scripts)
 config/camo.rviz                 RViz layout
+config/classes.json              the class list shared by the world generator, ROS nodes and training
 src/camo_ros/                    ROS 2 package: detector_node, mission_node, viewer_node, dataset_node, launch file
 scripts/                         install, world generators, data collection, training, tests, preview tools
+scripts/military_assets.py       tank, camouflage netting and netted-vehicle models (new)
+src/camo_ros/camo_ros/scoring.py per-class scoring and confusion matrix, no ROS needed (new)
 models/                          drone and target models (generated forest tiles are not in git)
 worlds/                          forest.sdf, targets.json (ground truth), world_info.json
 dataset/  runs/  results/        generated: training data, weights and charts, mission reports (not in git)
@@ -263,16 +276,19 @@ assets_src/                      downloaded Poly Haven textures and models (not 
 ## Limitations and future work
 - **It is a simulation.** A detector trained only on Gazebo renders will usually do worse on real photographs (sim-to-real gap).
 - **The drone has no real flight dynamics** (gravity off, velocity-controlled, never tilts); the geolocation assumes a level camera.
-- **Single test world:** the headline numbers come from one unseen forest with nine targets.
-- Scoring matches by position only, not by class.
+- **Single test world:** the headline numbers come from one unseen forest with eight labelled targets and two decoys.
+- Scoring matches by position first and reports class correctness separately; the tank, net and netted models are procedural
+  low-polygon shapes with generated camouflage textures, not scanned vehicles.
 - Future work: thermal and multispectral cameras, PX4 software-in-the-loop flight, more varied training worlds,
   testing on real aerial data, a bigger model and a tracker, adaptive search that circles suspicious spots.
 
 ## Credits and licences
 - **Original project:** the code, world generator, detector pipeline and results were written by Shourya Prajapati and
   Krishna Mittal (see the commit history). This repository is a copy that was set up and adapted on a different
-  machine; the changes in this version are the path updates, the `--tree-spacing` / `--grass-step` density options,
+  machine; the changes in that copy were the path updates, the `--tree-spacing` / `--grass-step` density options,
   and the setup and troubleshooting notes above.
+- **This version (camouflaged military assets):** adds the tank, netting and netted-vehicle models, five trained classes
+  with decoy animals, the shared class file, confidence-weighted class voting and per-class scoring with a confusion matrix.
 - Ground, bark, grass, fern, shrub and rock assets: [Poly Haven](https://polyhaven.com), **CC0**.
 - Detection model: [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics) (AGPL-3.0; check its terms before any
   commercial use).

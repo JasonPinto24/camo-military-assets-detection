@@ -3,9 +3,20 @@ import os, math, json
 import numpy as np
 from sensor_msgs.msg import Image
 
-CLASS_NAMES = ["person", "vehicle/tent", "animal"]   # YOLO ids 0,1,2  (gz labels 1,2,3)
-
 WS = os.environ.get("CAMO_WS", "/mnt/c/gazebo/camo_assets")
+
+# YOLO class id = index in this list (Gazebo label = index + 1). Single source of truth: config/classes.json
+try:
+    CLASS_NAMES = json.load(open(os.path.join(WS, "config", "classes.json")))["names"]
+except Exception:
+    CLASS_NAMES = ["person", "jeep", "tank", "tent", "netting"]
+
+
+def cname(k):
+    """Class name for a YOLO id (safe for out-of-range ids)."""
+    k = int(k)
+    return CLASS_NAMES[k] if 0 <= k < len(CLASS_NAMES) else f"class{k}"
+
 _INFO_P = os.path.join(WS, "worlds", "world_info.json")
 WORLD_INFO = json.load(open(_INFO_P)) if os.path.exists(_INFO_P) else \
     dict(world="savanna", sdf="savanna.sdf", terrain_dir="savanna_terrain", size=240.0, height=14.0)

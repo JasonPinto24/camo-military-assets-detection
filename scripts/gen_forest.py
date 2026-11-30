@@ -13,8 +13,13 @@ from meshlib import Mesh
 import gen_assets as GA
 import forest_textures as FT
 import forest_assets as FA
+import military_assets as MA
 
 WS, MODELS, SRC = GA.WS, GA.MODELS, FT.SRC
+try:   # one shared class list for the world generator, the ROS nodes and YOLO training
+    CLASS_NAMES = json.load(open(os.path.join(WS, "config", "classes.json")))["names"]
+except Exception:
+    CLASS_NAMES = ["person", "jeep", "tank", "tent", "netting"]
 SIZE, HEIGHT, N = 240.0, 18.0, 513
 HALF = SIZE / 2
 TILE = 30.0
@@ -317,42 +322,66 @@ def write_far(T, rng):
 
 
 # ----------------------------------------------------------------------------- targets
+# (model, placement radius in m, camouflaged?, class)   class None = decoy: drawn in the world but NOT labelled,
+# so YOLO learns to ignore it and the mission report counts a detection on it as a false alarm.
 TARGET_TYPES = [
-    ("person_camo_stand", 1.2, True), ("person_camo_crouch", 1.2, True), ("person_ghillie_prone", 1.4, True),
-    ("person_plain_stand", 1.2, False), ("person_plain_prone", 1.2, False),
-    ("tent_camo", 2.6, True), ("jeep_camo_net", 3.2, True), ("deer", 1.4, False), ("bear", 1.6, False),
+    ("person_camo_stand", 1.2, True, "person"),      # soldiers
+    ("person_ghillie_prone", 1.4, True, "person"),
+    ("jeep_camo", 3.2, True, "jeep"),                # painted jeep, no net
+    ("tank_camo", 4.2, True, "tank"),                # painted tank, no net
+    ("tent_camo", 2.6, True, "tent"),
+    ("camo_net", 4.0, True, "netting"),              # stand-alone net over a supply dump
+    ("jeep_camo_net", 3.4, True, "jeep"),            # jeep hidden under a net
+    ("tank_camo_net", 4.6, True, "tank"),            # tank hidden under a net
+    ("person_plain_stand", 1.2, False, "person"),    # plainly dressed control person
+    ("deer", 1.4, False, None),                      # decoys (wildlife)
+    ("bear", 1.6, False, None),
 ]
+
+
+def label_of(cls):
+    """Gazebo label id for a class name (YOLO id + 1); None for decoys."""
+    return CLASS_NAMES.index(cls) + 1 if cls in CLASS_NAMES else None
 
 
 def build_targets():
     d = os.path.join(VEG_T)
     tex = lambda f: os.path.join(d, f)
+    MA.make_net_texture(tex("camo_net.png"))
     leaf = dict(tex=tex("leaf_dark.png"), alpha=True, double=True, cutoff=0.45, rough=0.8)
     grass = dict(tex=tex("grass.png"), alpha=True, double=True, cutoff=0.4, rough=0.9)
     skin = dict(color=(0.55, 0.4, 0.3), rough=0.7); dark = dict(color=(0.08, 0.08, 0.08), rough=0.6)
+    net = dict(tex=tex("camo_net.png"), alpha=True, double=True, cutoff=0.45, rough=0.95)
+    jeep_m = lambda t: {"body": dict(tex=tex(t), rough=0.6), "dark": dark, "glass": dict(color=(0.1, 0.13, 0.15), rough=0.1),
+                        "net": net, "g_leaf": leaf}
+    tank_m = lambda t: {"body": dict(tex=tex(t), rough=0.7), "dark": dark, "wheel": dict(color=(0.11, 0.11, 0.10), rough=0.8),
+                        "net": net, "g_leaf": leaf}
     specs = {
-        "person_camo_stand": (GA.humanoid("stand", ""), {"cloth": dict(tex=tex("camo_forest_a.png")), "skin": skin, "dark": dark}, 1),
-        "person_camo_crouch": (GA.humanoid("crouch", ""), {"cloth": dict(tex=tex("camo_forest_c.png")), "skin": skin, "dark": dark}, 1),
-        "person_ghillie_prone": (FA.ghillie(GA.humanoid), {"cloth": dict(tex=tex("camo_forest_b.png")), "skin": skin, "dark": dark, "g_grass": grass, "g_leaf": leaf}, 1),
-        "person_plain_stand": (GA.humanoid("stand", ""), {"cloth": dict(tex=tex("plain_red.png")), "skin": skin, "dark": dark}, 1),
-        "person_plain_prone": (GA.humanoid("prone", ""), {"cloth": dict(tex=tex("plain_blue.png")), "skin": skin, "dark": dark}, 1),
-        "tent_camo": (GA.tent(""), {"cloth": dict(tex=tex("camo_forest_a.png"), double=True)}, 2),
-        "jeep_camo_net": (FA.camo_net_jeep(GA.jeep, ""), {"body": dict(tex=tex("camo_forest_b.png"), rough=0.6), "dark": dark,
-                                                         "glass": dict(color=(0.1, 0.13, 0.15), rough=0.1), "g_leaf": leaf}, 2),
-        "deer": (FA.deer(), {"hide": dict(color=(0.45, 0.31, 0.19)), "belly": dict(color=(0.72, 0.62, 0.5)), "dark": dark}, 3),
-        "bear": (FA.bear(), {"fur": dict(color=(0.2, 0.14, 0.09), rough=0.95), "dark": dark}, 3),
+        "person_camo_stand": (GA.humanoid("stand", ""), {"cloth": dict(tex=tex("camo_forest_a.png")), "skin": skin, "dark": dark}),
+        "person_ghillie_prone": (FA.ghillie(GA.humanoid), {"cloth": dict(tex=tex("camo_forest_b.png")), "skin": skin, "dark": dark, "g_grass": grass, "g_leaf": leaf}),
+        "person_plain_stand": (GA.humanoid("stand", ""), {"cloth": dict(tex=tex("plain_red.png")), "skin": skin, "dark": dark}),
+        "tent_camo": (GA.tent(""), {"cloth": dict(tex=tex("camo_forest_a.png"), double=True)}),
+        "jeep_camo": (GA.jeep(""), jeep_m("camo_forest_c.png")),
+        "jeep_camo_net": (MA.under_net(GA.jeep, "", 2.9, 2.1, z_edge=0.8, z_peak=2.3, seed=4), jeep_m("camo_forest_b.png")),
+        "tank_camo": (MA.tank(""), tank_m("camo_forest_a.png")),
+        "tank_camo_net": (MA.under_net(MA.tank, "", 4.0, 3.0, cx=0.6, z_edge=1.0, z_peak=3.2, seed=5), tank_m("camo_forest_c.png")),
+        "camo_net": (MA.netting_position(), {"net": net, "g_leaf": leaf, "crate": dict(color=(0.30, 0.27, 0.18), rough=0.9),
+                                              "pole": dict(color=(0.20, 0.16, 0.10), rough=0.9)}),
+        "deer": (FA.deer(), {"hide": dict(color=(0.45, 0.31, 0.19)), "belly": dict(color=(0.72, 0.62, 0.5)), "dark": dark}),
+        "bear": (FA.bear(), {"fur": dict(color=(0.2, 0.14, 0.09), rough=0.95), "dark": dark}),
     }
-    for name, (mesh, mats, label) in specs.items():
+    cls_of = {t[0]: t[3] for t in TARGET_TYPES}
+    for name, (mesh, mats) in specs.items():
         md = os.path.join(MODELS, name)
         mesh.write_glb(os.path.join(md, "meshes", name + ".glb"), mats)
-        GA.write_model(md, name, GA.static_mesh_model(name, name + ".glb", None, label))
+        GA.write_model(md, name, GA.static_mesh_model(name, name + ".glb", None, label_of(cls_of[name])))
 
 
 # ----------------------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--targets", type=int, default=9)
+    ap.add_argument("--targets", type=int, default=len(TARGET_TYPES), help="how many of TARGET_TYPES to place (default: all)")
     ap.add_argument("--tree-spacing", type=float, default=5.2, help="larger = fewer trees (lighter)")
     ap.add_argument("--grass-step", type=float, default=0.7, help="larger = less grass (lighter)")
     ap.add_argument("--force-textures", action="store_true")
@@ -416,7 +445,7 @@ def main():
     targets = []
     placed = []
     for i in range(args.targets):
-        name, rad, camo = TARGET_TYPES[i % len(TARGET_TYPES)]
+        name, rad, camo, tcls = TARGET_TYPES[i % len(TARGET_TYPES)]
         for _ in range(4000):
             x, y = rng.uniform(-70, 70, 2)
             f = T.sample(T.forest, x, y)
@@ -435,7 +464,8 @@ def main():
             continue
         placed.append((x, y))
         z = T.z(x, y) - 0.02
-        targets.append(dict(id=i, model=name, cls=name.split("_")[0], x=round(x, 2), y=round(y, 2), z=round(z, 2),
+        targets.append(dict(id=i, model=name, cls=tcls or name, role="target" if tcls else "decoy",
+                            x=round(x, 2), y=round(y, 2), z=round(z, 2),
                             yaw=float(rng.uniform(0, 2 * math.pi)), camouflaged=camo, r=rad))
     print(f"  {len(targets)} targets placed", flush=True)
 
@@ -627,7 +657,7 @@ def main():
     for t in targets:
         t.pop("r", None)
     with open(os.path.join(WS, "worlds", "targets.json"), "w") as f:
-        json.dump(dict(seed=args.seed, world="forest", terrain_size=SIZE, targets=targets), f, indent=2)
+        json.dump(dict(seed=args.seed, world="forest", terrain_size=SIZE, classes=CLASS_NAMES, targets=targets), f, indent=2)
     with open(os.path.join(WS, "worlds", "world_info.json"), "w") as f:
         json.dump(dict(world="forest", sdf="forest.sdf", terrain_dir="forest_terrain", size=SIZE, height=HEIGHT,
                        base=list(BASE_XY)), f, indent=2)

@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Fine-tune YOLOv8n on the Gazebo camouflage dataset."""
-import os, shutil, sys
+import os, shutil, sys, json
 from ultralytics import YOLO
 WS = os.environ.get("CAMO_WS", "/mnt/c/gazebo/camo_assets")
 LOCAL = os.path.expanduser("~/camo_data")
 epochs = int(sys.argv[1]) if len(sys.argv) > 1 else 60
 if os.path.exists(LOCAL): shutil.rmtree(LOCAL)
 shutil.copytree(os.path.join(WS, "dataset"), LOCAL)
+NAMES = json.load(open(os.path.join(WS, "config", "classes.json")))["names"]      # shared class list
 open(os.path.join(LOCAL, "data.yaml"), "w").write(
-    f"path: {LOCAL}\ntrain: images/train\nval: images/val\nnames:\n  0: person\n  1: vehicle/tent\n  2: animal\n")
+    f"path: {LOCAL}\ntrain: images/train\nval: images/val\nnames:\n" + "".join(f"  {i}: {n}\n" for i, n in enumerate(NAMES)))
+print("classes:", NAMES)
 m = YOLO("yolov8n.pt")
 m.train(data=os.path.join(LOCAL, "data.yaml"), epochs=epochs, imgsz=800, batch=8, device=0, workers=2,
         project=os.path.join(WS, "runs"), name="camo_yolo", exist_ok=True, patience=20,

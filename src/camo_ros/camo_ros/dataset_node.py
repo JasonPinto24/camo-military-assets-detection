@@ -12,7 +12,7 @@ from sensor_msgs.msg import Image
 from vision_msgs.msg import Detection2DArray
 from ros_gz_interfaces.srv import SetEntityPose
 from ros_gz_interfaces.msg import Entity
-from .common import img_to_np, WS, TerrainSampler, CAM_PITCH, IMG_W, IMG_H, WORLD_NAME
+from .common import img_to_np, WS, TerrainSampler, CAM_PITCH, IMG_W, IMG_H, WORLD_NAME, CLASS_NAMES
 
 
 class DatasetNode(Node):
@@ -35,6 +35,7 @@ class DatasetNode(Node):
         self.cli = self.create_client(SetEntityPose, f"/world/{WORLD_NAME}/set_pose")
         self.i, self.state, self.wait_frames, self.fut = 0, "INIT", 0, None
         self.saved_boxes = 0
+        self.per_class = {c: 0 for c in CLASS_NAMES}
         self.create_timer(0.1, self.step)
 
     def on_img(self, m):
@@ -75,7 +76,7 @@ class DatasetNode(Node):
             if self.img_stamp - self.mark >= 6 and self.boxes is not None:
                 self.save(); self.i += 1
                 if self.i >= self.n:
-                    self.get_logger().info(f"DONE: {self.i} frames, {self.saved_boxes} boxes"); rclpy.shutdown(); return
+                    self.get_logger().info(f"DONE: {self.i} frames, {self.saved_boxes} boxes {self.per_class}"); rclpy.shutdown(); return
                 self.state = "MOVE"
             elif self.img_stamp - self.mark > 60:
                 self.state = "MOVE"
@@ -89,7 +90,7 @@ class DatasetNode(Node):
                 lab = int(float(d.results[0].hypothesis.class_id)) if d.results else 0
             except ValueError:
                 continue
-            if lab not in (1, 2, 3):
+            if not (1 <= lab <= len(CLASS_NAMES)):      # gz label = class id + 1; anything else is not a trained class
                 continue
             cx, cy, w, h = d.bbox.center.position.x, d.bbox.center.position.y, d.bbox.size_x, d.bbox.size_y
             x1, y1, x2, y2 = max(0, cx - w / 2), max(0, cy - h / 2), min(IMG_W, cx + w / 2), min(IMG_H, cy + h / 2)
@@ -101,6 +102,8 @@ class DatasetNode(Node):
         cv2.imwrite(f"{self.out}/images/{split}/{name}.jpg", cv2.cvtColor(self.img, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 92])
         open(f"{self.out}/labels/{split}/{name}.txt", "w").write("\n".join(lines))
         self.saved_boxes += len(lines)
+        for l in lines:
+            self.per_class[CLASS_NAMES[int(l.split()[0])]] += 1
         if self.i % 25 == 0:
             self.get_logger().info(f"{self.i}/{self.n} frames, {self.saved_boxes} boxes")
 

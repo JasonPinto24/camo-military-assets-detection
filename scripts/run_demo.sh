@@ -3,7 +3,7 @@
 source /mnt/c/gazebo/camo_assets/env.sh
 MODE=${1:-yolo}; SEED=${2:-42}; AUTO=${3:-true}
 cd /mnt/c/gazebo/camo_assets/scripts
-if [ "$(python3 -c "import json;print(json.load(open('../worlds/targets.json')).get('seed'))" 2>/dev/null)" != "$SEED" ] \
+if [ "$(python3 -c "import json;d=json.load(open('../worlds/targets.json'));print(d.get('seed') if 'classes' in d else 'old-world')" 2>/dev/null)" != "$SEED" ] \
    || [ ! -f ../worlds/forest.sdf ]; then
   python3 gen_forest.py --seed $SEED
 fi

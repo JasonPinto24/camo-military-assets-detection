@@ -15,9 +15,9 @@ import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import Image
 from vision_msgs.msg import Detection2DArray, Detection2D, ObjectHypothesisWithPose
-from .common import img_to_np, np_to_img, CLASS_NAMES, WS
+from .common import img_to_np, np_to_img, CLASS_NAMES, cname, WS
 
-COLORS = [(0, 255, 255), (255, 160, 0), (0, 255, 0)]  # BGR per class
+COLORS = [(0, 255, 255), (0, 200, 0), (0, 0, 255), (255, 160, 0), (255, 0, 200), (200, 200, 200)]  # BGR per class id
 
 
 class BaselineDetector:
@@ -88,9 +88,9 @@ class DetectorNode(Node):
             d.bbox.size_x = float(x2 - x1); d.bbox.size_y = float(y2 - y1)
             h = ObjectHypothesisWithPose(); h.hypothesis.class_id = str(k); h.hypothesis.score = c
             d.results.append(h); arr.detections.append(d)
-            col = COLORS[k % 3]
+            col = COLORS[k % len(COLORS)]
             cv2.rectangle(vis, (int(x1), int(y1)), (int(x2), int(y2)), col, 2)
-            cv2.putText(vis, f"{CLASS_NAMES[k % 3]} {c:.2f}", (int(x1), max(12, int(y1) - 5)),
+            cv2.putText(vis, f"{cname(k)} {c:.2f}", (int(x1), max(12, int(y1) - 5)),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 1, cv2.LINE_AA)
         now = time.time(); self.fps = 0.9 * self.fps + 0.1 / max(now - self.t_last, 1e-3); self.t_last = now
         cv2.putText(vis, f"{self.mode.upper()}  {self.fps:4.1f} fps  det={len(dets)}", (8, 20),

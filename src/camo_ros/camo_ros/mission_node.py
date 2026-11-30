@@ -16,7 +16,8 @@ from geometry_msgs.msg import Twist, PoseStamped
 from std_msgs.msg import String
 from vision_msgs.msg import Detection2DArray
 from visualization_msgs.msg import Marker, MarkerArray
-from .common import TerrainSampler, quat_to_yaw, pixel_to_world, CLASS_NAMES, WS
+from .common import TerrainSampler, quat_to_yaw, pixel_to_world, CLASS_NAMES, cname, WS
+from .scoring import score_mission, summary_lines, markdown_tables
 
 
 class MissionNode(Node):
@@ -115,19 +116,20 @@ class MissionNode(Node):
             for ti, t in enumerate(self.tracks):
                 if ti not in seen and np.linalg.norm(w[:2] - t["p"]) < 4.0:
                     t["p"] = 0.7 * t["p"] + 0.3 * w[:2]; t["n"] += 1; t["conf"] = max(t["conf"], sc); t["last"] = time.time()
-                    t["cls"] = k; seen.add(ti)
+                    t["votes"][k] = t["votes"].get(k, 0.0) + sc          # class = confidence-weighted vote over all frames
+                    t["cls"] = max(t["votes"], key=t["votes"].get); seen.add(ti)
                     if t["n"] >= self.confirm_n:
                         self.confirm(t, w[2]); self.tracks = [x for x in self.tracks if x is not t]
                     break
             else:
-                self.tracks.append(dict(p=w[:2].copy(), n=1, cls=k, conf=sc, last=time.time()))
+                self.tracks.append(dict(p=w[:2].copy(), n=1, cls=k, conf=sc, last=time.time(), votes={k: sc}))
         self.tracks = [t for t in self.tracks if time.time() - t["last"] < 2.0]
 
     def confirm(self, t, z):
         f = dict(x=float(t["p"][0]), y=float(t["p"][1]), z=float(z), cls=int(t["cls"]), conf=float(t["conf"]),
                  t=time.time() - self.t0)
         self.found.append(f)
-        self.get_logger().info(f"*** TARGET #{len(self.found)}: {CLASS_NAMES[f['cls'] % 3]} at ({f['x']:.1f}, {f['y']:.1f}) conf {f['conf']:.2f}")
+        self.get_logger().info(f"*** TARGET #{len(self.found)}: {cname(f['cls'])} at ({f['x']:.1f}, {f['y']:.1f}) conf {f['conf']:.2f}")
         if self.state in ("SEARCH", "CONFIRM"):     # in MANUAL the pilot keeps control
             self.state = "CONFIRM"; self.hover_until = time.time() + 1.5
         self.publish_markers()
@@ -259,41 +261,12 @@ class MissionNode(Node):
         res = dict(found=self.found, duration_s=time.time() - self.t0, distance_m=self.dist)
         rows = []   # per-target table, also saved as CSV / Markdown next to the JSON
         if os.path.exists(gt_path):
-            gt = json.load(open(gt_path))["targets"]
-            used, tp = set(), 0
-            per = {}
-            for g in gt:
-                best, bi = 1e9, None
-                for i, f in enumerate(self.found):
-                    d = math.hypot(f["x"] - g["x"], f["y"] - g["y"])
-                    if d < best and i not in used:
-                        best, bi = d, i
-                hit = bi is not None and best < self.match_r
-                if hit:
-                    used.add(bi); tp += 1
-                    fd = self.found[bi]
-                    rows.append(dict(target=g["model"], true_class=g["cls"], camouflaged=g["camouflaged"], true_x=round(g["x"], 1), true_y=round(g["y"], 1),
-                                     detected="yes", predicted_class=CLASS_NAMES[fd["cls"] % 3], error_m=round(best, 2), confidence=round(fd["conf"], 2)))
-                else:
-                    rows.append(dict(target=g["model"], true_class=g["cls"], camouflaged=g["camouflaged"], true_x=round(g["x"], 1), true_y=round(g["y"], 1),
-                                     detected="no", predicted_class="", error_m="", confidence=""))
-                key = "camouflaged" if g["camouflaged"] else "plain/animal"
-                a = per.setdefault(key, [0, 0]); a[1] += 1; a[0] += int(hit)
-                g["detected"] = hit
-            fp = len(self.found) - tp
-            for i, fd in enumerate(self.found):      # confirmed detections that matched no real target
-                if i not in used:
-                    rows.append(dict(target="(false alarm)", true_class="", camouflaged="", true_x=round(fd["x"], 1), true_y=round(fd["y"], 1),
-                                     detected="false alarm", predicted_class=CLASS_NAMES[fd["cls"] % 3], error_m="", confidence=round(fd["conf"], 2)))
-            res.update(ground_truth=gt, true_positives=tp, false_positives=fp,
-                       recall=tp / max(len(gt), 1), precision=tp / max(len(self.found), 1), per_group=per)
-            lines = ["", "=" * 54, " MISSION REPORT", "=" * 54,
-                     f" targets in world : {len(gt)}", f" detected (TP)    : {tp}", f" false alarms (FP): {fp}",
-                     f" recall           : {res['recall']:.0%}", f" precision        : {res['precision']:.0%}"]
-            for k, (h, n) in per.items():
-                lines.append(f"   {k:14s}: {h}/{n}")
-            lines += [f" flight time      : {res['duration_s']:.0f}s   distance {self.dist:.0f} m", "=" * 54]
-            for l in lines:
+            gj = json.load(open(gt_path))
+            gt = gj["targets"]
+            classes = gj.get("classes", CLASS_NAMES)
+            s, rows = score_mission(self.found, gt, classes, self.match_r)
+            res.update(s, ground_truth=gt, classes=classes)
+            for l in summary_lines(s, classes) + [f" flight time             : {res['duration_s']:.0f}s   distance {self.dist:.0f} m", "=" * 62]:
                 self.get_logger().info(l)
         os.makedirs(os.path.join(WS, "results"), exist_ok=True)
         with open(os.path.join(WS, "results", "mission_report.json"), "w") as fh:
@@ -308,19 +281,21 @@ class MissionNode(Node):
         try:
             import csv
             out = os.path.join(WS, "results")
-            cols = ["target", "true_class", "camouflaged", "true_x", "true_y", "detected", "predicted_class", "error_m", "confidence"]
+            cols = ["target", "true_class", "camouflaged", "true_x", "true_y", "detected", "predicted_class", "class_correct", "error_m", "confidence"]
             with open(os.path.join(out, "mission_results.csv"), "w", newline="", encoding="utf-8") as fh:
                 w = csv.DictWriter(fh, fieldnames=cols)
                 w.writeheader(); w.writerows(rows)
-            n = len(rows) - res["false_positives"]
             md = ["# Mission report", "", "| Metric | Value |", "| --- | --- |",
-                  f"| Targets in world | {n} |", f"| Detected (true positives) | {res['true_positives']} |",
-                  f"| False alarms | {res['false_positives']} |", f"| Recall | {res['recall']:.0%} |",
-                  f"| Precision | {res['precision']:.0%} |"]
+                  f"| Targets in world | {res['n_targets']} (+ {res['n_decoys']} decoys) |",
+                  f"| Located (position only) | {res['true_positives']} |", f"| Located with the right class | {res['class_correct']} |",
+                  f"| False alarms | {res['false_positives']} (on decoys: {res['decoy_false_alarms']}) |",
+                  f"| Recall (position) | {res['recall']:.0%} |", f"| Precision (position) | {res['precision']:.0%} |",
+                  f"| Strict recall (position + class) | {res['strict_recall']:.0%} |", f"| Class accuracy of located targets | {res['class_accuracy']:.0%} |"]
             for k, (h, t) in res["per_group"].items():
-                md.append(f"| {k} found | {h} / {t} |")
-            md += [f"| Flight time | {res['duration_s']:.0f} s |", f"| Distance flown | {res['distance_m']:.0f} m |", "",
-                   "## Per target", "", "| " + " | ".join(cols) + " |", "| " + " | ".join("---" for _ in cols) + " |"]
+                md.append(f"| {k} located | {h} / {t} |")
+            md += [f"| Flight time | {res['duration_s']:.0f} s |", f"| Distance flown | {res['distance_m']:.0f} m |", ""]
+            md += markdown_tables(res, res["classes"])
+            md += ["", "## Per target", "", "| " + " | ".join(cols) + " |", "| " + " | ".join("---" for _ in cols) + " |"]
             md += ["| " + " | ".join(str(r[c]) for c in cols) + " |" for r in rows]
             with open(os.path.join(out, "mission_summary.md"), "w", encoding="utf-8") as fh:
                 fh.write("\n".join(md) + "\n")
