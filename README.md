@@ -78,18 +78,36 @@ Everything else is a false alarm, and a detection on a decoy animal is counted s
 
 ## Results
 
-**Not measured yet for the five-class version.** Train on several forests (see below), keep seed 42 unseen, run
-`run_demo.bat yolo 42` or `bash scripts/05_mission_test.sh yolo 42`, then copy the numbers from
-`results/mission_summary.md` here. The report now contains:
+Evaluated on **forest seed 42, which was not used for training** (one headless mission with the trained YOLOv8n model).
+The model was trained on the auto-labelled dataset (about 2,250 frames, 60 epochs) and reached **mAP50 0.894** on the validation split.
 
-- located / right-class counts, recall, precision, **strict recall** (position and class both right) and **class accuracy**;
-- a per-class table and a **confusion matrix** (rows: true class, columns: predicted class, plus "missed");
-- false alarms, split into those on decoys (deer, bear) and those on empty ground;
-- a per-target CSV (`results/mission_results.csv`) with position error, confidence and whether the class was right.
+| Metric | Value |
+| --- | --- |
+| Targets in world | 9 (+ 2 decoy animals) |
+| Located (position only) | 9 / 9 (100% recall) |
+| Located with the right class | 7 / 9 (78%) |
+| Precision (position) | 82% (2 false alarms, 0 on decoys) |
+| Camouflaged targets located | 8 / 8 |
+| Plain control located | 1 / 1 |
+| Mean position error | about 2.2 m |
+| Flight time / distance | 326 s / 1382 m |
 
-For reference, the original three-class project reported (unseen forest, seed 42): YOLOv8n validation mAP50 0.86 on
-1,520 auto-labelled frames, 8 of 9 targets found with 1 false alarm. Those numbers belong to the original project and
-the old classes; do not quote them for this version.
+| Class | Targets | Located | Right class |
+| --- | --- | --- | --- |
+| person | 3 | 3 | 3 |
+| jeep | 2 | 2 | 1 |
+| tank | 2 | 2 | 1 |
+| tent | 1 | 1 | 1 |
+| netting | 1 | 1 | 1 |
+
+**Observations**
+
+- Every target was found, including the ghillie-suit prone person, and neither decoy (deer, bear) was flagged.
+- The two errors are the jeep and the tank hidden **under camouflage netting**: both were classified as netting, because the net hides most of the vehicle's shape.
+- Both false alarms are duplicate tracks about 4 m from a real target (a second tank track and a second netting track), not detections of empty ground.
+- This is a single mission on a single unseen forest, so treat the numbers as indicative. More forests and repeated seeds would give tighter figures.
+
+The full report is in `results/mission_summary.md`, with a per-target CSV in `results/mission_results.csv` and the raw data in `results/mission_report.json`.
 
 ## Requirements
 
@@ -105,7 +123,7 @@ the old classes; do not quote them for this version.
 
 ## Setup
 
-> **Path note.** The scripts expect the project at `C:\Pdhai\Es-proj` (that is `/mnt/c/gazebo/camo_assets` inside WSL).
+> **Path note.** The scripts expect the project at `C:\gazebo\camo_assets` (that is `/mnt/c/gazebo/camo_assets` inside WSL).
 > If you keep it somewhere else, replace that path in `env.sh`, `run_demo.bat` and the `scripts/*.sh` files
 > (`grep -rl "/mnt/c/gazebo/camo_assets" . | xargs sed -i 's#/mnt/c/gazebo/camo_assets#/mnt/c/your/path#g'`).
 > `run_demo.bat` starts the default WSL distro named `Ubuntu`; edit its `-d` option if yours is named differently.
@@ -262,7 +280,7 @@ assets_src/                      downloaded Poly Haven textures and models (not 
 | Symptom | Fix |
 |---|---|
 | `invalid option` / `$'\r'` errors in scripts | Convert line endings: `sed -i 's/\r$//' scripts/*.sh env.sh` |
-| `/mnt/c/gazebo/camo_assets: No such file` | The project is not at `C:\Pdhai\Es-proj`; fix the paths (see the Setup path note) |
+| `/mnt/c/gazebo/camo_assets: No such file` | The project is not at `C:\gazebo\camo_assets`; fix the paths (see the Setup path note) |
 | `sudo: a password is required` while installing | Run the installer as root: `wsl -u root bash scripts/00_install.sh` |
 | Gazebo crashes at start with a stack trace in `libd3d12` | Rare first-start crash with the GPU driver. Run `wsl --shutdown` and start again. As a fallback set `GALLIUM_DRIVER=llvmpipe` in `env.sh` (software rendering, slow) |
 | Several Gazebo / RViz processes pile up after stopping | Stop with `wsl --shutdown`; `pkill -f` from inside WSL can miss processes renamed to `gz sim server` / `gz sim gui` |

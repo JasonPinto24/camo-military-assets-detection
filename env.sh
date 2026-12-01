@@ -11,3 +11,5 @@ export GZ_FILE_PATH=$CAMO_WS/models:$GZ_FILE_PATH
 # python venv with ultralytics (created by scripts/01_setup_ml.sh)
 if [ -d "$HOME/camo_venv" ]; then export PYTHONPATH=$HOME/camo_venv/lib/python3.12/site-packages:$PYTHONPATH; fi
 [ -f "$HOME/camo_install/setup.bash" ] && source "$HOME/camo_install/setup.bash"
+export GZ_IP=127.0.0.1
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
