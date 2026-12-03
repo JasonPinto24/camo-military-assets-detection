@@ -299,16 +299,3 @@ assets_src/                      downloaded Poly Haven textures and models (not 
   low-polygon shapes with generated camouflage textures, not scanned vehicles.
 - Future work: thermal and multispectral cameras, PX4 software-in-the-loop flight, more varied training worlds,
   testing on real aerial data, a bigger model and a tracker, adaptive search that circles suspicious spots.
-
-## Credits and licences
-- **Original project:** the code, world generator, detector pipeline and results were written by Shourya Prajapati and
-  Krishna Mittal (see the commit history). This repository is a copy that was set up and adapted on a different
-  machine; the changes in that copy were the path updates, the `--tree-spacing` / `--grass-step` density options,
-  and the setup and troubleshooting notes above.
-- **This version (camouflaged military assets):** adds the tank, netting and netted-vehicle models, five trained classes
-  with decoy animals, the shared class file, confidence-weighted class voting and per-class scoring with a confusion matrix.
-- Ground, bark, grass, fern, shrub and rock assets: [Poly Haven](https://polyhaven.com), **CC0**.
-- Detection model: [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics) (AGPL-3.0; check its terms before any
-  commercial use).
-- Built with [ROS 2 Jazzy](https://docs.ros.org/en/jazzy/) and [Gazebo Harmonic](https://gazebosim.org/).
-- The `camo_ros` package declares an MIT licence in `package.xml`.
